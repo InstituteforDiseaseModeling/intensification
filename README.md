@@ -1,6 +1,6 @@
 # Intensification
 
-This repository was forked from https://github.com/NThakkar-IDM/intensification.git, which is the Python 3.8 code associated with the manuscript [*Routine immunization intensification, vaccination campaigns, and measles transmission in Southern Nigeria*](https://www.medrxiv.org/content/10.1101/2025.02.24.25322796v1), 2025. In that paper, we fit mechanistic transmission models to surveillance and survey data to estimate catch-up vaccination events' effects on measles immunity. We find that the age-targeted 2019 intensification effort was more than twice as effective per dose as the mass campaigns since 2010.
+This repository was forked from https://github.com/NThakkar-IDM/intensification.git, which is the code associated with the manuscript [*Routine immunization intensification, vaccination campaigns, and measles transmission in Southern Nigeria*](https://www.medrxiv.org/content/10.1101/2025.02.24.25322796v1), 2025. In that paper, we fit mechanistic transmission models to surveillance and survey data to estimate catch-up vaccination events' effects on measles immunity. We find that the age-targeted 2019 intensification effort was more than twice as effective per dose as the mass campaigns since 2010.
 
 The raw data (the surveys, line list surveillance data, etc.) are not included. Instead, the `_data/` directory includes the processed model inputs, like those visualized in the manuscript's first figure but for every southern state. See [`_data/README.md`](_data/README.md) for a description of each file.
 
@@ -9,13 +9,13 @@ This repository focuses generalizing the transmission model and how to adapt it 
 ## Getting started
 
 You can apply this modeling workflow to other regions and data following the steps below.
-The code is pinned to an older scientific Python stack (Python 3.8, numpy 1.18, pandas 1.2; see `environment.yml`), so use the provided environment rather than your base installation.
+The code runs on Python 3.13 with current versions of numpy, scipy, matplotlib and pandas (3.0 or later); see `environment.yml`. The original manuscript code used Python 3.8 and pandas 1.2.
 
 Either create the conda environment locally:
 
 ```
 conda env create -f environment.yml
-conda activate tsir
+conda activate intensification
 ```
 
 or open the repository in GitHub Codespaces with the badge at the bottom of this page, which uses the configuration in `.devcontainer/`.
@@ -84,6 +84,6 @@ The scripts in the root directory are written for the Southern Nigerian states a
 
 ## License and citation
 
-The code is released under the GNU General Public License v3.0; see [`LICENSE`](LICENSE). If you use it, please cite the manuscript linked above.
+The code is released under the MIT License; see [`LICENSE`](LICENSE). If you use it, please cite the manuscript linked above.
 
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/InstituteforDiseaseModeling/intensification)

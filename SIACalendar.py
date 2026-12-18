@@ -7,7 +7,6 @@ https://immunizationdata.who.int/
 
 This file produces the CSV for campaigns used throughout the repo. """
 import os
-import sys
 
 ## Standard tools
 import numpy as np
@@ -22,7 +21,7 @@ births = pd.read_csv(os.path.join("_data",
                     .set_index(["state","time"])["avg"]
 births = births.groupby(["state",lambda t: t[1].year]).mean().unstack()
 births = births.T.reindex(np.arange(2000,2024))
-births = births.fillna(method="ffill").fillna(method="bfill").T
+births = births.ffill().bfill().T
 
 ## Get the region to state mapping for reference as well
 s_and_r = pd.read_csv(os.path.join("_data",
@@ -478,18 +477,13 @@ sia_calendar["end_date"] = pd.to_datetime(sia_calendar["end_date"])
 
 if __name__ == "__main__":
 
-    ## Any need to interpolate the doses?
-    full_avg_doses = sia_calendar.loc[(sia_calendar["start_date"].dt.year >= 2000),
-                                 ["state","age_group","doses"]].copy()
-    full_avg_doses = full_avg_doses.groupby(["state","age_group"]).mean()["doses"]
-
-    ## And maybe interpolate with a restricted time window?
+    ## Average doses by state and age group, used to fill campaigns with
+    ## unknown doses.
     avg_doses = sia_calendar.loc[(sia_calendar["start_date"].dt.year >= 2000),
                                  ["state","age_group","doses"]].copy()
     avg_doses = avg_doses.groupby(["state","age_group"]).mean()["doses"]
-    avg_doses = avg_doses.reindex(full_avg_doses.index)#.fillna(full_avg_doses)
 
-    ## Fill the 12-23M IRI effort with the discounted value from the
+    ## Fill the 9-23M IRI effort with the discounted value from the
     ## 9 to 59M, with disount based on ward level tally data from 2022,
     ## as explained in the manuscript appendix.
     discount = 1 - 0.491158

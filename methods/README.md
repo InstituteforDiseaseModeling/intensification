@@ -21,7 +21,7 @@ The Python files use a mix of CamelCase and snake_case names. This table is a gu
 | `neighborhood_sir.py` | The transmission model: `NeighborhoodPosterior`, `HoodRegularizedModel`, input preparation and fitting functions. Documented in its docstrings. |
 | `epi_curves/EpiCurves.py` | Builds epidemic curves of cases by state. |
 | `epi_curves/ConfRates.py` | Estimates the rate at which clinically compatible cases are confirmed as measles. |
-| `epi_curves/logistic.py` | Logistic regression helpers for the confirmation model. |
+| `demography/survey/logistic.py` | Logistic regression helpers, used by the confirmation model in `epi_curves/` as well as the survey regressions. |
 | `age_at_inf/StratifiedDistribution.py` | Estimates the age-at-infection distribution by birth cohort. |
 | `age_at_inf/masked_buckets.py` | Helpers for age buckets with missing or masked values. |
 | `demography/BirthSeasonality.py`, `MonthlyBirths.py`, `YearlyBirths.py` | Birth counts and their seasonality. |

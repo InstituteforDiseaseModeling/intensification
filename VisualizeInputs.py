@@ -133,7 +133,7 @@ if __name__ == "__main__":
 
     ## Add MCV2 introduction
     y0, y1 = axes[2].get_ylim()
-    mcv2_intro = sf.loc[sf["mcv2"] != 0].index[0]+pd.to_timedelta(15*30.437,unit="d")
+    mcv2_intro = sf.loc[sf["mcv2"] != 0].index[0]+pd.to_timedelta(15*30.437,unit="D")
     axes[2].axvline(mcv2_intro,
                     ymax=0.4,color="grey",lw=2,ls="dashed")
     axes[2].text(mcv2_intro,0.4*(y1-y0),"MCV2 is \nintroduced ",
@@ -196,9 +196,7 @@ if __name__ == "__main__":
     ## is pickled for use elsewhere.
     fig.savefig(os.path.join("_plots","model_inputs.png"))
     if _serialize:
-        pickle.dump(fig, 
-                    open(os.path.join("pickle_jar",
-                         "model_inputs.fig.pickle"),
-                         "wb"))
+        with open(os.path.join("pickle_jar","model_inputs.fig.pickle"),"wb") as f:
+            pickle.dump(fig,f)
     if not _serialize:
         plt.show()

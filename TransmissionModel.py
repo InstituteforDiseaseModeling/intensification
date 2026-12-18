@@ -13,9 +13,6 @@ import matplotlib.pyplot as plt
 ## The main model class and fitting functions.
 import methods.neighborhood_sir as nSIR
 
-## For measuring model performance
-from sklearn.metrics import r2_score
-
 ## For reference throughout
 colors = ["#375E97","#FB6542","#FFBB00","#5ca904","xkcd:saffron"]
 
@@ -40,7 +37,7 @@ def fit_quality(data,samples,verbose=True):
     l0,l1,m,h1,h0 = low_mid_high(samples)
 
     ## Compute scores
-    score = r2_score(data,m)
+    score = 1.-np.sum((data-m)**2)/np.sum((data-data.mean())**2) ## R2 score
     score50 = len(data[np.where((data >= l1) & (data <= h1))])/len(m)
     score95 = len(data[np.where((data >= l0) & (data <= h0))])/len(m)
     if verbose:
@@ -51,6 +48,9 @@ def fit_quality(data,samples,verbose=True):
     return score, score50, score95
 
 if __name__ == "__main__":
+
+    ## Fix the random seed so that the sampled uncertainty is the same on every run
+    np.random.seed(0)
 
     ## Get the state name from command line input
     ## otherwise stick with a default.
@@ -106,10 +106,9 @@ if __name__ == "__main__":
                         index_col=0)\
                         .set_index(["region","birth_year","age"])
     dists = age_dists.loc[region,"avg"].unstack()
-    dists_var = age_dists.loc[region,"var"].unstack()
 
     ## Then, get the coarse regression results prepared
-    ## in the SurvivalRegrGenerator.py
+    ## by GeneratePriors.py (via SurvivalPrior.py)
     cr = pd.read_pickle(os.path.join("pickle_jar",
                         "coarse_outputs_by_state.pkl")).loc[hood]
 
@@ -357,10 +356,8 @@ if __name__ == "__main__":
     fig.tight_layout()
     fig.savefig(os.path.join("_plots","model_overview.png"))
     if _serialize:
-        pickle.dump(fig, 
-                    open(os.path.join("pickle_jar",
-                         "model_overview.fig.pickle"),
-                         "wb"))
+        with open(os.path.join("pickle_jar","model_overview.fig.pickle"),"wb") as f:
+            pickle.dump(fig,f)
 
     Sbar = (state_df["population"].mean())*(short_mid[0].mean()/100.)
     inf_seasonality_std = inf_seasonality_std/(inf_seasonality.mean())

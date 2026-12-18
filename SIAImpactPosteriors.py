@@ -13,9 +13,6 @@ import matplotlib.pyplot as plt
 ## The main model class and fitting functions.
 import methods.neighborhood_sir as nSIR
 
-## For measuring model performance
-from sklearn.metrics import r2_score
-
 ## Get some colors related to SIA age range
 colors = {"9-23M":"#5ca904", 
           "12-23M":"#EB116A",
@@ -23,37 +20,6 @@ colors = {"9-23M":"#5ca904",
           "6M-10Y":"#6AEB11",
           "9M-15Y":"grey",
           "6M-9Y":"#11EB92"}
-
-def axes_setup(axes):
-    axes.spines["left"].set_position(("axes",-0.025))
-    axes.spines["top"].set_visible(False)
-    axes.spines["right"].set_visible(False)
-    return
-
-def low_mid_high(samples):
-    l0 = np.percentile(samples,2.5,axis=0)
-    h0 = np.percentile(samples,97.5,axis=0)
-    l1 = np.percentile(samples,25.,axis=0)
-    h1 = np.percentile(samples,75.,axis=0)
-    #m = samples.mean(axis=0)
-    m = np.percentile(samples,50.,axis=0) 
-    return l0, l1, m, h1, h0
-
-def fit_quality(data,samples,verbose=True):
-
-    ## Compute a summary
-    l0,l1,m,h1,h0 = low_mid_high(samples)
-
-    ## Compute scores
-    score = r2_score(data,m)
-    score50 = len(data[np.where((data >= l1) & (data <= h1))])/len(m)
-    score95 = len(data[np.where((data >= l0) & (data <= h0))])/len(m)
-    if verbose:
-        print("R2 score = {}".format(score))
-        print("With 50 interval: {}".format(score50))
-        print("With 95 interval: {}".format(score95))
-    
-    return score, score50, score95
 
 if __name__ == "__main__":
 
@@ -110,10 +76,9 @@ if __name__ == "__main__":
                         index_col=0)\
                         .set_index(["region","birth_year","age"])
     dists = age_dists.loc[region,"avg"].unstack()
-    dists_var = age_dists.loc[region,"var"].unstack()
 
     ## Then, get the coarse regression results prepared
-    ## in the SurvivalRegrGenerator.py
+    ## by GeneratePriors.py (via SurvivalPrior.py)
     cr = pd.read_pickle(os.path.join("pickle_jar",
                         "coarse_outputs_by_state.pkl")).loc[hood]
 
@@ -144,7 +109,7 @@ if __name__ == "__main__":
     ## of metadata to a set of timeseries with non-zero entries at the
     ## time of the campaign.
     state_sias, sia_metadata = nSIR.prep_sia_effects(cal.loc[cal["state"] == state].copy(),
-                                		state_df.index,md=True)
+                                        state_df.index,md=True)
     hood_sias = nSIR.prep_sia_effects(cal.copy(),hood_df.index)
 
     ## Start by solving the neighborhood problem, to create regularizing
@@ -167,7 +132,7 @@ if __name__ == "__main__":
                     hoodP.compartment_df(),
                     initial_guess.get(state,0.8)*hoodP.mu.mean())
 
-	## Construct the full parameter vector and evaluate
+    ## Construct the full parameter vector and evaluate
     ## the negative log posterior at that value.
     x0 = np.zeros((1+neglp.num_sias+neglp.T+1,))
     x0[0] = neglp.logS0
@@ -192,11 +157,11 @@ if __name__ == "__main__":
         ax.spines["right"].set_visible(False)
         ax.grid(color="grey",alpha=0.2)
 
-	## Loop over SIAs, plotting the posterior profile
+    ## Loop over SIAs, plotting the posterior profile
     ## for each.
     xlim = (-0.025,0.3333)
     xlabel = "Per dose efficacy"
-    dists = np.zeros((len(sia_metadata),len(possible_mu)))
+    post_dists = np.zeros((len(sia_metadata),len(possible_mu)))
     for i in range(neglp.num_sias):
 
         ## Set up the inputs
@@ -207,11 +172,11 @@ if __name__ == "__main__":
         ## at very unlikely outcomes.
         with np.errstate(invalid="ignore"):
             this_dist = np.array([np.exp(-neglp(x)+map_NLP) for x in this_X])
-        this_dist = np.nan_to_num(this_dist,0)
+        this_dist = np.nan_to_num(this_dist,nan=0.)
         this_dist *= 1./np.sum(this_dist)
 
         ## Store it
-        dists[i] = this_dist
+        post_dists[i] = this_dist
 
         ## Then gather the SIA metadata, including an 
         ## annotation for plotting.
@@ -262,14 +227,12 @@ if __name__ == "__main__":
         sia_metadata["region"] = neglp.num_sias*[region]
         sia_metadata["avg"] = neglp.mu
         sia_metadata["std"] = np.sqrt(neglp.mu_var)
-        sia_metadata["dist"] = [d for d in dists]
+        sia_metadata["dist"] = [d for d in post_dists]
         sia_metadata.to_pickle(os.path.join("pickle_jar",
             "{}_sias.pkl"\
             .format(state.replace(" ","_"))))
-        pickle.dump(fig, 
-                    open(os.path.join("pickle_jar",
-                         "sia_conditional_dists.fig.pickle"),
-                         "wb"))
+        with open(os.path.join("pickle_jar","sia_conditional_dists.fig.pickle"),"wb") as f:
+            pickle.dump(fig,f)
 
     ## Otherwise you're done.
     if not _serialize:

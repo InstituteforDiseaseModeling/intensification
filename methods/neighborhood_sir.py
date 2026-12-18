@@ -1,7 +1,15 @@
 """ neighborhood_sir.py
 
 The posterior class for the regularized SIR model adjusted for
-the incorporation of a spatial neighborhood to influence seasonality."""
+the incorporation of a spatial neighborhood to influence seasonality.
+
+Note on timing: throughout the fit, S_t = S0 + cumsum(B_t - E_t - V_t) includes step t's
+births and vaccinations and has already had E_t (the new infections at t+1) removed. The
+infections at t+1 are then regressed on this S_t. The manuscript's Eqs. 1 and 2 instead
+drive I_{t+1} with S_t before I_{t+1}, B_t and V_t are applied (a one-step-lagged cumulative
+sum), which is also what the simulations in TransmissionModel.py and OutOfSampleTest.py do.
+The fit is left as published: with the lagged version, the optimizer fails to converge in
+6 of the 17 southern states, because its steps reach negative S_t."""
 import os
 
 ## Standard stuff
@@ -76,7 +84,7 @@ class NeighborhoodPosterior(object):
 
         ## The design matrices for the linear portion of the
         ## transmission regression problem.
-        self.X = np.vstack((int(len(df)-1/len(self.pRW2))+1)*[np.eye(len(self.pRW2))])[:len(df)-1]
+        self.X = np.vstack((int((len(df)-1)/len(self.pRW2))+1)*[np.eye(len(self.pRW2))])[:len(df)-1]
         self.C = np.linalg.inv(np.dot(self.X.T,self.X)+self.pRW2)
         self.H = np.dot(self.X,np.dot(self.C,self.X.T))
 
@@ -210,7 +218,7 @@ class NeighborhoodPosterior(object):
         dYdmu = np.cumsum(self.sias[:-1],axis=0)/S_t[:,np.newaxis]
         dresid = dYdmu-np.dot(self.H,dYdmu)
         dmudmu = np.dot(dresid.T,dresid)/var+\
-                 -(2./self.T)*np.dot(np.dot(dresid.T,resid),np.dot(dresid.T,resid).T)/var**2
+                 -(2./self.T)*np.outer(np.dot(dresid.T,resid),np.dot(dresid.T,resid))/var**2
         for i in range(self.num_sias):
             dYdmudi = dYdmu[:,i,np.newaxis]*dYdmu
             dmudmu[i,:] += np.dot((dYdmudi-np.dot(self.H,dYdmudi)).T,resid)/var
@@ -313,7 +321,7 @@ class HoodRegularizedModel(object):
 
         ## Construct the full design matrix, first by making one for a single
         ## time series, then duplicating it and adding the scale factor column.
-        X_t = np.vstack((int(len(df)-1/self.tau)+1)*[np.eye(self.tau)])[:len(df)-1]
+        X_t = np.vstack((int((len(df)-1)/self.tau)+1)*[np.eye(self.tau)])[:len(df)-1]
         self.X = np.vstack([X_t,X_t])
         self.X = np.hstack([np.zeros((len(self.X),1)),
                             self.X])
@@ -531,7 +539,7 @@ class HoodRegularizedModel(object):
         dYdmu = np.vstack([dYdmu,np.zeros(dYdmu.shape)])
         dresid = dYdmu-np.dot(self.H,dYdmu)
         dmudmu = np.dot(dresid.T,dresid)/var+\
-                 -(2./(2.*self.T))*np.dot(np.dot(dresid.T,resid),np.dot(dresid.T,resid).T)/var**2
+                 -(2./(2.*self.T))*np.outer(np.dot(dresid.T,resid),np.dot(dresid.T,resid))/var**2
         for i in range(self.num_sias):
             dYdmudi = dYdmu[:,i,np.newaxis]*dYdmu
             dmudmu[i,:] += np.dot((dYdmudi-np.dot(self.H,dYdmudi)).T,resid)/var
@@ -622,7 +630,7 @@ def get_age_pyramid(state,fname=os.path.join("_data","grid3_population_by_state.
 
     ## Interpolate to yearly bins.
     pyramid = df[["age","total"]].set_index("age")["total"]
-    pyramid = pyramid.reindex(np.arange(pyramid.index[-1]+5)).fillna(method="ffill")
+    pyramid = pyramid.reindex(np.arange(pyramid.index[-1]+5)).ffill()
     pyramid.loc[1:4] = pyramid.loc[1:4]/4
     pyramid.loc[5:] = pyramid.loc[5:]/5
 
@@ -681,8 +689,8 @@ def prep_model_inputs(state,time_index,epi,cr,dists,mcv1_effic=0.825,mcv2_effic=
                                        "month":1,
                                        "day":15})
     rr_prior = rr_prior.set_index("time")
-    rr_prior = rr_prior.resample("d").interpolate().reindex(df.index)
-    rr_prior = rr_prior.fillna(method="bfill").fillna(method="ffill")
+    rr_prior = rr_prior.resample("D").interpolate().reindex(df.index)
+    rr_prior = rr_prior.bfill().ffill()
 
     ## Add the reporting rate prior information to the
     ## overall dataframe.
@@ -699,27 +707,28 @@ def prep_model_inputs(state,time_index,epi,cr,dists,mcv1_effic=0.825,mcv2_effic=
     pr_sus_at_mcv1 = survival[0]
     pr_sus_at_mcv1.index = pd.to_datetime({"year":pr_sus_at_mcv1.index,
                                            "month":6,"day":15})
-    pr_sus_at_mcv1 = pr_sus_at_mcv1.resample("d").interpolate().reindex(time_index)
-    pr_sus_at_mcv1 = pr_sus_at_mcv1.fillna(method="ffill")
+    pr_sus_at_mcv1 = pr_sus_at_mcv1.resample("D").interpolate().reindex(time_index)
+    pr_sus_at_mcv1 = pr_sus_at_mcv1.ffill()
     pr_sus_at_mcv2 = survival[1]
     pr_sus_at_mcv2.index = pd.to_datetime({"year":pr_sus_at_mcv2.index,
                                            "month":6,"day":15})
-    pr_sus_at_mcv2 = pr_sus_at_mcv2.resample("d").interpolate().reindex(time_index)
-    pr_sus_at_mcv2 = pr_sus_at_mcv2.fillna(method="ffill")
+    pr_sus_at_mcv2 = pr_sus_at_mcv2.resample("D").interpolate().reindex(time_index)
+    pr_sus_at_mcv2 = pr_sus_at_mcv2.ffill()
 
     ## Set up vaccination corrections (i.e. sink terms).
-    df["v1"] = (df["births"]*mcv1_effic*pr_sus_at_mcv1*df["mcv1"]).shift(18).fillna(method="bfill")
-    df["v1_var"] = mcv1_effic*pr_sus_at_mcv1*(df["births"]*df["mcv1"]*(1.-df["mcv1"])+\
+    df["v1"] = (df["births"]*mcv1_effic*pr_sus_at_mcv1*df["mcv1"]).shift(18).bfill()
+    ## Var(a*X) = a^2 Var(X) for the constant factors a.
+    df["v1_var"] = (((mcv1_effic*pr_sus_at_mcv1)**2)*(df["births"]*df["mcv1"]*(1.-df["mcv1"])+\
                     df["mcv1_var"]*(df["births"]**2)+\
-                    df["births_var"]*(df["mcv1"]**2)).shift(18).fillna(method="bfill")
+                    df["births_var"]*(df["mcv1"]**2))).shift(18).bfill()
 
     ## Compute immunizations from MCV2 as well.
     mcv1_failures = df["v1"]*(1.-mcv1_effic)/mcv1_effic
-    mcv1_failures_var = df["v1_var"]*(1.-mcv1_effic)/mcv1_effic
-    df["v2"] = (mcv2_effic*df["mcv2"]*pr_sus_at_mcv2*mcv1_failures).shift(30-18).fillna(method="bfill")
-    df["v2_var"] = mcv2_effic*pr_sus_at_mcv2*(mcv1_failures*df["mcv2"]*(1.-df["mcv2"])+\
+    mcv1_failures_var = df["v1_var"]*(((1.-mcv1_effic)/mcv1_effic)**2)
+    df["v2"] = (mcv2_effic*df["mcv2"]*pr_sus_at_mcv2*mcv1_failures).shift(30-18).bfill()
+    df["v2_var"] = (((mcv2_effic*pr_sus_at_mcv2)**2)*(mcv1_failures*df["mcv2"]*(1.-df["mcv2"])+\
                     df["mcv2_var"]*(mcv1_failures**2)+\
-                    mcv1_failures_var*(df["mcv2"]**2)).shift(30-18).fillna(method="bfill")
+                    mcv1_failures_var*(df["mcv2"]**2))).shift(30-18).bfill()
 
     ## Construct adjusted births, i.e. the estimate of the number of births
     ## missed by RI that become susceptible.
@@ -758,7 +767,7 @@ def prep_sia_effects(cal,time_index,md=False):
                   (cal["start_date"] <= time_index[-1])]
     cal = cal.sort_values("start_date").reset_index(drop=True)
     cal["time"] = cal["start_date"]+0.5*(cal["end_date"].fillna(cal["start_date"])-cal["start_date"])
-    cal["time"] = cal["time"].dt.round("d")
+    cal["time"] = cal["time"].dt.round("D")
 
     ## Capture the metadata
     sia_metadata = cal.reset_index().rename(columns={"index":"sia_num"})
@@ -778,6 +787,9 @@ def prep_sia_effects(cal,time_index,md=False):
     ## Return with meta data in some instances, otherwise just send
     ## back the time series.
     if md:
+        if len(sia_metadata) != sia_effects.shape[1]:
+            raise ValueError("Some SIAs were merged because they share a time step, so the "
+                             "metadata rows no longer match the SIA columns.")
         return sia_effects, sia_metadata
     else:
         return sia_effects
@@ -832,7 +844,7 @@ def fit_the_neighborhood_model(region,hood_df,hood_sias,initial_mu_guess=0.1):
 
     return hoodP
 
-def fit_the_regularized_model(state,state_df,state_sias,hood_t,initial_mu_guess=0.5):
+def fit_the_regularized_model(state,state_df,state_sias,hood_t,initial_mu_guess=0.5,smooth_rt=False):
 
     """This function fits the model at the state level, leveraging the class above, i.e. the
     encapsulated methods therein, as well as the fitted neighborhood model output (hood_t).
@@ -844,6 +856,10 @@ def fit_the_regularized_model(state,state_df,state_sias,hood_t,initial_mu_guess=
         hood_t (pandas.DataFrame): Neighborhood compartments (E_t, I_t, S_t), e.g. from
             fit_the_neighborhood_model(...).compartment_df().
         initial_mu_guess (float): Starting value for the SIA efficacies.
+        smooth_rt (bool): If True, smooth the reporting rate estimate over time (Savitzky-Golay)
+            before the final transmission fit. This is NOT used in the manuscript; it illustrates
+            how a conventional time-correlated reporting rate changes the outputs and the
+            performance on forecast tests.
 
     Returns:
         tuple: (model, inf_seasonality, inf_seasonality_std, alpha, sig_eps), where model is the fitted
@@ -899,7 +915,11 @@ def fit_the_regularized_model(state,state_df,state_sias,hood_t,initial_mu_guess=
     print("\n...And from fixed SIA r_t optimization")
     print("Success = {}".format(rep_op.success))
     neglp.logS0 = rep_op["x"][0]
-    neglp.r_hat = rep_op["x"][1:]
+    if smooth_rt:
+        from scipy.signal import savgol_filter ## Only needed for this illustration
+        neglp.r_hat = savgol_filter(rep_op["x"][1:],49,3)
+    else:
+        neglp.r_hat = rep_op["x"][1:]
 
     ## Compute the covariance matrix conditional on the
     ## reporting adjusted estimates
@@ -919,7 +939,6 @@ def fit_the_regularized_model(state,state_df,state_sias,hood_t,initial_mu_guess=
     ## we relax the alpha = 1 constraint leveraged to make the optimization faster
     ## in the previous section. See the discussion under appendix 2, equation 7.
     adj_cases = ((state_df["cases"].values+1.)/neglp.r_hat)-1.
-    adj_births = state_df["adj_births"].values
     adj_sias = (neglp.mu*neglp.sias[:-1]).sum(axis=1)
     E_t = adj_cases[1:]
     I_t = adj_cases[:-1]
@@ -941,115 +960,6 @@ def fit_the_regularized_model(state,state_df,state_sias,hood_t,initial_mu_guess=
     beta_cov = sig_eps*sig_eps*C
     beta_var = np.diag(beta_cov)
     beta_std = np.sqrt(beta_var)
-    beta_t_std = np.sqrt(np.diag(np.dot(X,np.dot(beta_cov,X.T))))
-    inf_seasonality = np.exp(beta_hat[:-1])
-    inf_seasonality_std = np.exp(beta_hat[:-1])*beta_std[:-1]
-    alpha = beta_hat[-1]
-    alpha_std = beta_std[-1]
-    print("alpha = {} +/- {}".format(alpha,2.*alpha_std))
-
-    return neglp, inf_seasonality, inf_seasonality_std, alpha, sig_eps
-
-def fit_the_regularized_model_smooth_rt(state,state_df,state_sias,hood_t,initial_mu_guess=0.5):
-
-    """This is just like the function above, but the final specification of the transmission term
-    forces a smooth r_t over time to illustrate the effect of conventional time-correlation in reporting
-    rate estimation. This is NOT used at all in the manuscript, but is a valuable illustration of how different
-    correlation structures can affect outputs and model performance on forecast tests. The function is written to
-    directly replace fit_the_regularized_model(...) in any script. """
-
-    ## Then use that estimate of the compartments to
-    ## inform seasonality in the state level model.
-    neglp = HoodRegularizedModel(
-                state_df,
-                state_sias,
-                state_df["initial_S0"].values[0],
-                state_df["initial_S0_var"].values[0],
-                hood_t,
-                beta_corr=3.,
-                tau=24,
-                mu_guess=initial_mu_guess)
-
-    ## Fit the model by first finding good SIAS given the
-    ## coarse regression approximation to r_t
-    x0 = np.ones((neglp.num_sias+1,))
-    x0[0] = neglp.logS0_prior
-    x0[1:] = neglp.mu
-    sia_op = minimize(neglp.fixed_rt,
-                      x0=x0,
-                      jac=neglp.fixed_rt_grad,
-                      method="L-BFGS-B",
-                      bounds=[(None,None)]+(len(x0)-1)*[(0,1)],
-                      options={"ftol":1e-13,
-                               "maxcor":100,
-                               },
-                      )
-    print("\nResult from fixed r_t SIA optimization for just {}:".format(state))
-    print("Success = {}".format(sia_op.success))
-    neglp.logS0 = sia_op["x"][0]
-    neglp.mu = sia_op["x"][1:]
-
-    ## Then adjust the reporting rate given the SIAs
-    x0 = np.ones((1+neglp.T+1,))
-    x0[0] = neglp.logS0
-    x0[1:] = neglp.r_hat
-    rep_op = minimize(neglp.fixed_mu,
-                      x0=x0,
-                      jac=neglp.fixed_mu_grad,
-                      method="L-BFGS-B",
-                      bounds=[(None,None)]+(len(x0)-1)*[(5.e-4,1)],
-                      options={"ftol":1e-13,
-                               "maxcor":100,
-                               },
-                      )
-    print("\n...And from fixed SIA r_t optimization")
-    print("Success = {}".format(rep_op.success))
-    neglp.logS0 = rep_op["x"][0]
-
-    ## Smooth the estimate
-    from scipy.signal import savgol_filter
-    rt_smooth = savgol_filter(rep_op["x"][1:],49,3)
-    neglp.r_hat = rt_smooth #rep_op["x"][1:]
-
-    ## Compute the covariance matrix conditional on the
-    ## reporting adjusted estimates
-    x0 = np.ones((neglp.num_sias+1,))
-    x0[0] = neglp.logS0
-    x0[1:] = neglp.mu
-    hessian = neglp.fixed_rt_hessian(x0)
-    cov = np.linalg.inv(hessian)
-
-    ## Finalize the uncertainty estimates
-    overall_var = np.diag(cov)
-    neglp.logS0_var = overall_var[0]
-    neglp.mu_var = overall_var[1:]
-
-    ## Finally, fully specify the transmission parameters using the
-    ## SIA and reporting rate estimates via the optimization above
-    adj_cases = ((state_df["cases"].values+1.)/neglp.r_hat)-1.
-    adj_births = state_df["adj_births"].values
-    adj_sias = (neglp.mu*neglp.sias[:-1]).sum(axis=1)
-    E_t = adj_cases[1:]
-    I_t = adj_cases[:-1]
-    S_t = np.exp(neglp.logS0)+np.cumsum(state_df["adj_births"].values[:-1]-E_t-adj_sias)
-
-    ## Which let's us estimate via a single log-linear regression
-    ## the alpha != 1 model parameters...
-    print("\nSpecifying the final transmission term...")
-    Y_t = np.log(E_t)-np.log(S_t)
-    X = np.hstack([neglp.X[:neglp.T,1:],np.log(I_t)[:,np.newaxis]])
-    pRW2 = np.zeros((X.shape[1],X.shape[1]))
-    pRW2[:-1,:-1] = neglp.pRW2
-    C = np.linalg.inv(np.dot(X.T,X)+pRW2)
-    beta_hat = np.dot(C,np.dot(X.T,Y_t))
-    beta_t = np.dot(X,beta_hat)
-    RSS = np.sum((Y_t-beta_t)**2)
-    sig_eps = np.sqrt(RSS/(neglp.T))#-X.shape[1]))
-    print("sig_eps = {}".format(sig_eps))
-    beta_cov = sig_eps*sig_eps*C
-    beta_var = np.diag(beta_cov)
-    beta_std = np.sqrt(beta_var)
-    beta_t_std = np.sqrt(np.diag(np.dot(X,np.dot(beta_cov,X.T))))
     inf_seasonality = np.exp(beta_hat[:-1])
     inf_seasonality_std = np.exp(beta_hat[:-1])*beta_std[:-1]
     alpha = beta_hat[-1]

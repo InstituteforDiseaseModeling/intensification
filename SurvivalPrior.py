@@ -31,11 +31,11 @@ def axes_setup(axes,inplace=True):
     axes.spines["top"].set_visible(False)
     axes.spines["right"].set_visible(False)
     if inplace:
-    	return None
+        return None
     else:
-    	return axes
+        return axes
 
-def model_overview(state,imm_profile,sias,survival,sf,result,phi,r_ls):
+def model_overview(state,imm_profile,sias,survival,sf,result,phi,r_ls,cov):
 
     '''This function takes the key outputs from the script and arranges them as an 
     overview plot. See Appendix 2, Fig 1 in the paper. '''
@@ -169,7 +169,7 @@ class CampaignCalendar(object):
         self.md["time"] = self.md["start_date"] +\
                         pd.to_timedelta(
                             (self.md["end_date"]-self.md["start_date"]).dt.days // 2,
-                            unit="d")
+                            unit="D")
         self.md = self.md.sort_values("time").reset_index(drop=True)
 
         ## Add an SIA name to identify across data structures
@@ -250,10 +250,10 @@ def compute_profile(pI,epi,prA_given_I,
     ## scalar or a vector across cohorts.
     if np.isscalar(pI):
         FprA_and_I = pI*\
-            np.cumsum(prA_given_I.reindex(epi.index).fillna(method="bfill"),axis=1)
+            np.cumsum(prA_given_I.reindex(epi.index).bfill(),axis=1)
     else:
         FprA_and_I = pI.values[:,None]*\
-            np.cumsum(prA_given_I.reindex(pI.index).fillna(method="bfill"),axis=1)
+            np.cumsum(prA_given_I.reindex(pI.index).bfill(),axis=1)
 
     ## Compute the RI component to immunity
     ## First for MCV1, which means that you're eligible, not yet
@@ -319,6 +319,9 @@ def compute_profile(pI,epi,prA_given_I,
 
 if __name__ == "__main__":
 
+    ## Fix the random seed so that the sampled uncertainty is the same on every run
+    np.random.seed(0)
+
     ## Get the state name from command line input
     ## otherwise stick with a default.
     state = " ".join(sys.argv[1:])
@@ -338,8 +341,8 @@ if __name__ == "__main__":
     ## Get the state's region from the look up CSV for 
     ## reference.
     s_and_r = pd.read_csv(os.path.join("_data",
-    					  "states_and_regions.csv"),
-    					  index_col=0)
+                          "states_and_regions.csv"),
+                          index_col=0)
     region = s_and_r.loc[s_and_r["state"] == state,
                          "region"].values[0] 
 
@@ -365,13 +368,13 @@ if __name__ == "__main__":
     print("\nCoarse time data set for {}:".format(state.title()))
     print(df)
 
-	## The birth seasonality profile (for estimating when
+    ## The birth seasonality profile (for estimating when
     ## people become eligible for different vaccines). This is
     ## estimated via DHS and MICS data.
     b_season = pd.read_csv(os.path.join("_data",
-    					   "birth_seasonality_profiles.csv"),
-    					   index_col=0)\
-    					   .set_index(["state","birth_year","birth_month"])
+                           "birth_seasonality_profiles.csv"),
+                           index_col=0)\
+                           .set_index(["state","birth_year","birth_month"])
     b_season = b_season.loc[state,"avg"].groupby("birth_month").mean()
 
     ## And then get the SIA calendar, via output from SIACalendar.py,
@@ -388,11 +391,10 @@ if __name__ == "__main__":
     ## from a multinomial regression on the granular data. See the 
     ## discussion just under Appendix 2, Fig 1 for details.
     age_dists = pd.read_csv(os.path.join("_data",
-    						"southern_age_at_infection.csv"),
-    					index_col=0)\
-    					.set_index(["region","birth_year","age"])
+                            "southern_age_at_infection.csv"),
+                        index_col=0)\
+                        .set_index(["region","birth_year","age"])
     prA_given_I = age_dists.loc[region,"avg"].unstack()
-    prA_given_I_var = age_dists.loc[region,"var"].unstack()
 
     ## Compute the profile with pI = 0 and pI = 0.1 to
     ## find the balanced, normalized profile, taking advantage
@@ -409,7 +411,7 @@ if __name__ == "__main__":
     fR = 0.1 - 1 + (right_profile.sum(axis=1))
     pr_inf = (-fL*0.1)/(fR-fL)
 
-   	## Now use the balanced pI estimate to create a 
+    ## Now use the balanced pI estimate to create a 
     ## full immunity profile
     imm_profile = compute_profile(pr_inf,ri_cov,prA_given_I,
                                   b_season,sias)
@@ -420,7 +422,7 @@ if __name__ == "__main__":
 
     ## Compute the contribution currently left to infection
     pr_inf = 1. - (imm_profile.sum(axis=1))
-    prA_and_I = pr_inf.values[:,None]*(prA_given_I.reindex(pr_inf.index).fillna(method="bfill"))
+    prA_and_I = pr_inf.values[:,None]*(prA_given_I.reindex(pr_inf.index).bfill())
 
     ## And how much of that has already happened? We use the age
     ## at infection distribution to compute the expected infections in
@@ -437,22 +439,12 @@ if __name__ == "__main__":
     ## estimate the initial susceptible population
     ## For SIAs
     model_period_sias = sias.md.loc[sias.md["time"].dt.year >= df.index[0],"name"]
-    S0 = (df["births"].reindex(imm_profile.index).fillna(method="bfill").values[:,None]\
+    S0 = (df["births"].reindex(imm_profile.index).bfill().values[:,None]\
          *imm_profile[model_period_sias]).loc[:df.index[0]-1].sum().sum()
-    S0_var = (df["births"].reindex(imm_profile.index).fillna(method="bfill").values[:,None]\
-            *(imm_profile[model_period_sias])*(1-imm_profile[model_period_sias])\
-            +df["births_var"].reindex(imm_profile.index).fillna(method="bfill").values[:,None]\
-            *(imm_profile[model_period_sias]**2))\
-            .loc[:df.index[0]-1].sum().sum()
 
     ## For routine MCV1 (MCV1 intro happens in the model period)
     S0 += df.loc[df.index[0],"births"]*(b_season.loc[4:12].sum())\
           *imm_profile.loc[df.index[0],"mcv1"]
-    S0_var += df.loc[df.index[0],"births"]*(b_season.loc[4:12].sum())\
-              *imm_profile.loc[df.index[0],"mcv1"]\
-              *(1. - (b_season.loc[4:12].sum())*imm_profile.loc[df.index[0],"mcv1"])\
-              + df.loc[df.index[0],"births_var"]*((b_season.loc[4:12].sum()\
-              *imm_profile.loc[df.index[0],"mcv1"])**2)
 
     ## And then for infection
     mask = np.zeros(prA_and_I.shape)
@@ -461,12 +453,8 @@ if __name__ == "__main__":
         >= df.index[0]
         )] = 1.
     inf_after_t0 = (mask*prA_and_I).sum(axis=1)
-    S0 += (df["births"].reindex(pr_inf.index).fillna(method="bfill")\
+    S0 += (df["births"].reindex(pr_inf.index).bfill()\
             *inf_after_t0).loc[:df.index[0]-1].sum()
-    S0_var += (df["births"].reindex(pr_inf.index).fillna(method="bfill")\
-            *inf_after_t0*(1.-inf_after_t0)\
-            + df["births_var"].reindex(pr_inf.index).fillna(method="bfill")\
-            *(inf_after_t0**2)).loc[:df.index[0]-1].sum()
 
     ## Compute estimates of infectious populations. Start by making
     ## a matrix mapping birth cohort to expected infections.
@@ -478,10 +466,8 @@ if __name__ == "__main__":
                         index=prA_and_I.index,
                         columns=np.arange(prA_and_I.index[0],prA_and_I.index[0]+T,dtype=np.int32))
     
-    ## Calculate the expected infections and the variance from birth 
-    ## cohort uncertainty.
-    expI = df["births"].reindex(PST.index).fillna(method="bfill").values[:,None]*PST
-    varI = df["births_var"].reindex(PST.index).fillna(method="bfill").values[:,None]*(PST**2)
+    ## Calculate the expected infections.
+    expI = df["births"].reindex(PST.index).bfill().values[:,None]*PST
     phi = expI.sum(axis=0).loc[df.index]
 
     ## And the least-squares reporting rate estimate, as a simple initial
@@ -537,6 +523,7 @@ if __name__ == "__main__":
                          result,
                          phi,
                          r_ls,
+                         cov,
                          )
     
     ## Save at all
@@ -547,9 +534,7 @@ if __name__ == "__main__":
 
     ## Finish based on flags above.
     if _serialize:
-        pickle.dump(fig, 
-                    open(os.path.join("pickle_jar",
-                         "survival_prior.fig.pickle"),
-                         "wb"))
+        with open(os.path.join("pickle_jar","survival_prior.fig.pickle"),"wb") as f:
+            pickle.dump(fig,f)
     if not _serialize:
         plt.show()

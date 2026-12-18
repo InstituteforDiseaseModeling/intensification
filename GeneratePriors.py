@@ -1,4 +1,4 @@
-""" PriorGenerator.py
+""" GeneratePriors.py
 
 This script calls SurvivalPrior.py as a subprocess for every state, stores the outputs for
 each states, and compiles them into a single serialized object for use in the fast time
@@ -8,7 +8,6 @@ import sys
 import methods
 
 ## Standard stuff
-import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 
@@ -38,20 +37,22 @@ if __name__ == "__main__":
         
         ## Loop over states
         print("\nLooping over states...")
-        for i, state in states.iteritems():
+        for i, state in states.items():
 
             print("Prior construction for {} ({}/{})...".format(state.upper(),i+1,len(states)))
-            subprocess.run("python SurvivalPrior.py {} -s".format(state),
-                    capture_output=~_verbose,shell=True)
+            ## Stop if it fails, rather than reading the previous state's outputs
+            out = subprocess.run([sys.executable,"SurvivalPrior.py",state,"-s"],
+                                 capture_output=not _verbose,text=True)
+            if out.returncode != 0:
+                raise RuntimeError("SurvivalPrior.py failed for {}:\n{}".format(state,out.stderr))
 
             ## Get and store the output dataframe
             prior_dfs[state] = pd.read_pickle(os.path.join("pickle_jar","survival_prior.pkl"))
 
             ## Get and store the output plot, modifying to include
             ## the state's name.
-            fig = pickle.load(open(
-                        os.path.join("pickle_jar","survival_prior.fig.pickle"), 
-                        'rb'))
+            with open(os.path.join("pickle_jar","survival_prior.fig.pickle"),"rb") as f:
+                fig = pickle.load(f)
             fig.text(0.02,0.02,state.title(),
                      ha="left",va="bottom",fontsize=48)
 

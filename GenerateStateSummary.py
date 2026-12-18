@@ -1,7 +1,7 @@
 """ GenerateStateSummary.py
 
 This script takes about 20 min to run on a laptop, but generates a PDF of model 
-outputs by state, calling VisualizeInputs.py, TranssmissionModel.py, OutOfSampleTest.py, 
+outputs by state, calling VisualizeInputs.py, TransmissionModel.py, OutOfSampleTest.py, 
 and SIAImpactPosteriors.py as subprocesses, then compiling the serialized results. 
 
 It also compiles SIA posterior distributions into a serialized dataset for analysis."""
@@ -10,7 +10,6 @@ import sys
 import methods
 
 ## Standard stuff
-import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 
@@ -20,6 +19,16 @@ from matplotlib.backends.backend_pdf import PdfPages
 ## For launching the modeling scripts for a given state.
 import pickle
 import subprocess
+
+def run_script(script,state,capture=True):
+    """ Run one of the modeling scripts for a state with this Python interpreter,
+    raising an error (with the script's error output) if it fails, so that stale
+    figures or pickles from the previous state are never used. """
+    out = subprocess.run([sys.executable,script,state,"-s"],
+                         capture_output=capture,text=True)
+    if out.returncode != 0:
+        raise RuntimeError("{} failed for {}:\n{}".format(script,state,out.stderr))
+    return out
 
 if __name__ == "__main__":
 
@@ -38,16 +47,13 @@ if __name__ == "__main__":
         
         ## Loop over states
         print("\nLooping over states...")
-        for i, state in states.iteritems():
+        for i, state in states.items():
 
             print("Model construction for {} ({}/{})...".format(state.upper(),i+1,len(states)))
-            subprocess.run("python VisualizeInputs.py {} -s".format(state),shell=True)
-            model_out =subprocess.run("python TransmissionModel.py {} -s".format(state),
-                        capture_output=True,text=True,shell=True)
-            test_out = subprocess.run("python OutOfSampleTest.py {} -s".format(state),
-                        capture_output=True,text=True,shell=True)
-            post_out = subprocess.run("python SIAImpactPosteriors.py {} -s".format(state),
-                        capture_output=True,text=True,shell=True)
+            run_script("VisualizeInputs.py",state,capture=False)
+            model_out = run_script("TransmissionModel.py",state)
+            test_out = run_script("OutOfSampleTest.py",state)
+            post_out = run_script("SIAImpactPosteriors.py",state)
 
             ## Check for convergence across the three model scripts (fit to different time
             ## windows in some cases)
@@ -58,36 +64,14 @@ if __name__ == "__main__":
             if "Success = False" in post_out.stdout:
                 raise RuntimeError("{} efficacy posterior model didn't converge!".format(state))
 
-            ## Retrieve the figures
-            input_fig = pickle.load(open(os.path.join("pickle_jar","model_inputs.fig.pickle"),"rb"))
-            model_fig = pickle.load(open(os.path.join("pickle_jar","model_overview.fig.pickle"),"rb"))
-            test_fig = pickle.load(open(os.path.join("pickle_jar","out_of_sample.fig.pickle"),"rb"))
-            dists_fig = pickle.load(open(os.path.join("pickle_jar","sia_conditional_dists.fig.pickle"),"rb"))
-            
-            ## Make pages
-            ## The input page
-            input_fig.text(0.01,0.01,state.title(),
-                     ha="left",va="bottom",fontsize=36)
-            book.savefig(input_fig)
-            plt.close(input_fig)
-
-            ## Model overview page
-            model_fig.text(0.01,0.01,state.title(),
-                     ha="left",va="bottom",fontsize=36)
-            book.savefig(model_fig)
-            plt.close(model_fig)
-
-            ## Out of sample page
-            test_fig.text(0.01,0.01,state.title(),
-                     ha="left",va="bottom",fontsize=36)
-            book.savefig(test_fig)
-            plt.close(test_fig)
-
-            ## Risk assessment page
-            dists_fig.text(0.01,0.01,state.title(),
-                     ha="left",va="bottom",fontsize=36)
-            book.savefig(dists_fig)
-            plt.close(dists_fig)
+            ## Add a page for each figure, labeled with the state's name
+            for name in ["model_inputs","model_overview","out_of_sample","sia_conditional_dists"]:
+                with open(os.path.join("pickle_jar","{}.fig.pickle".format(name)),"rb") as f:
+                    fig = pickle.load(f)
+                fig.text(0.01,0.01,state.title(),
+                         ha="left",va="bottom",fontsize=36)
+                book.savefig(fig)
+                plt.close(fig)
 
             ## Finally get the SIA efficacy posterior, which you read in
             ## and compile with the other estimates, then delete the temporary

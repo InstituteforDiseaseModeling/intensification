@@ -4,7 +4,6 @@ This script takes output from GenerateStateSummary.py, specifically the datafram
 posterior distributions and hidden states, and uses them to create some estimates of the
 2019 IRIs impact relative to the campaigns. """
 import os
-import sys
 import methods
 
 ## Standard stuff
@@ -55,7 +54,7 @@ if __name__ == "__main__":
                         "state"].reset_index(drop=True)
     
     ## Subset to southern campaigns
-    dists = dists.loc[dists["state"].isin(states)]
+    dists = dists.loc[dists["state"].isin(states)].copy()
     st = st.loc[states.values]
 
     ## Estimate some summary stats, which overwrite the
